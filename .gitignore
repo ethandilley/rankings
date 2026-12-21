@@ -12,3 +12,6 @@
 /tmp
 /tmp.json
 /prompts/
+
+# Cookie jars from manual curl sessions (ESPN auth)
+jar
