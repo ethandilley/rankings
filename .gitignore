@@ -6,3 +6,12 @@
 # Env files
 .env
 .env.local
+.envrc
+
+# Scratch files
+/tmp
+/tmp.json
+/prompts/
+
+# Cookie jars from manual curl sessions (ESPN auth)
+jar

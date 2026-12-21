@@ -1,0 +1,38 @@
+-- Adds draft-order players that ESPN's roster sync didn't return.
+-- drafted_by_username is left NULL; drafted_at = overall pick number.
+INSERT INTO players (player_name, position, team, drafted_at)
+VALUES
+  ('De''Von Achane', 'RB', 'MIA', 12),
+  ('Travis Etienne Jr.', 'RB', 'NO', 31),
+  ('Jonathon Brooks', 'RB', 'CAR', 72),
+  ('Caleb Williams', 'QB', 'CHI', 78),
+  ('MarShawn Lloyd', 'RB', 'GB', 88),
+  ('Jayden Reed', 'WR', 'GB', 90),
+  ('Quentin Johnston', 'WR', 'LAC', 99),
+  ('Alec Pierce', 'WR', 'IND', 105),
+  ('De''Zhaun Stribling', 'WR', 'SF', 108),
+  ('Jaxson Dart', 'QB', 'NYG', 114),
+  ('Cameron Dicker', 'K', 'LAC', 126),
+  ('Jerry Jeudy', 'WR', 'CLE', 136),
+  ('Rashid Shaheed', 'WR', 'SEA', 137),
+  ('Adonai Mitchell', 'WR', 'NYJ', 142),
+  ('Travis Hunter', 'WR', 'JAX', 144),
+  ('Bo Nix', 'QB', 'DEN', 145),
+  ('Harrison Mevis', 'K', 'LAR', 146),
+  ('Tyjae Spears', 'RB', 'TEN', 147),
+  ('Zach Charbonnet', 'RB', 'SEA', 148),
+  ('Ja''Kobi Lane', 'WR', 'BAL', 149),
+  ('Jonah Coleman', 'RB', 'DEN', 154),
+  ('Caleb Douglas', 'WR', 'MIA', 155),
+  ('Samaje Perine', 'RB', 'CIN', 157),
+  ('Jalen McMillan', 'WR', 'TB', 158),
+  ('Cam Little', 'K', 'JAX', 160),
+  ('Ray Davis', 'RB', 'BUF', 163),
+  ('Jaguars D/ST', 'D/ST', 'JAX', 167),
+  ('Eagles D/ST', 'D/ST', 'PHI', 168),
+  ('Dylan Sampson', 'RB', 'CLE', 170),
+  ('Chargers D/ST', 'D/ST', 'LAC', 171),
+  ('Kayshon Boutte', 'WR', 'HOU', 174),
+  ('Zachariah Branch', 'WR', 'ATL', 175),
+  ('T.J. Hockenson', 'TE', 'MIN', 177)
+ON CONFLICT (player_name, team) DO NOTHING;

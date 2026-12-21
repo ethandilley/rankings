@@ -4,7 +4,40 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "50051:50051"
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_URL=postgres://user:password@postgres:5432/rankings?sslmode=disable
+      # Needed by POST /admin/sync-players. Pass --env-file .envrc to compose
+      # so real values interpolate; empty defaults keep plain `up` working.
+      - ESPN_S2=${ESPN_S2:-}
+      - ESPN_SWID=${ESPN_SWID:-}
+      - ESPN_LEAGUE_ID=${ESPN_LEAGUE_ID:-260889507}
+      - ESPN_SEASON=${ESPN_SEASON:-2026}
+      - ESPN_SYNC_INTERVAL=${ESPN_SYNC_INTERVAL:-}
+  espn-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["sync"]
+    command: ["/bin/espn-sync"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_URL=postgres://user:password@postgres:5432/rankings?sslmode=disable
+      - ESPN_S2=${ESPN_S2}
+      - ESPN_SWID=${ESPN_SWID}
+      - ESPN_LEAGUE_ID=${ESPN_LEAGUE_ID:-260889507}
+      - ESPN_SEASON=${ESPN_SEASON:-2026}
+  rankings-snapshot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["snapshot"]
+    command: ["/bin/rankings-snapshot"]
     depends_on:
       postgres:
         condition: service_healthy

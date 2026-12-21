@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trade Suggestions — Draft Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>
+  .excluded-note {
+    font-size: 12.5px;
+    color: var(--text-soft);
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 0 0 28px;
+  }
+  .excluded-note b { color: var(--text); font-weight: 600; }
+
+  .scope-toggle { display: flex; gap: 8px; }
+
+  .trade-card {
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .trade-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+  .trade-owner { font-weight: 600; color: var(--accent); }
+  .trade-player { font-weight: 500; }
+  .trade-player .meta { color: var(--text-soft); font-weight: 400; font-size: 12px; }
+  .trade-arrow { color: var(--text-soft); }
+  .trade-scores {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+  }
+  .trade-scores .score b { color: var(--text); font-weight: 600; }
+  .trade-detail {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--text-soft);
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .trade-detail b { color: var(--text); font-weight: 600; }
+
+  table.disagreement {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  table.disagreement th {
+    text-align: left;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-soft);
+    font-weight: 600;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  table.disagreement td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  table.disagreement tr:last-child td { border-bottom: none; }
+  table.disagreement .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.disagreement .spread { color: var(--accent); font-weight: 600; }
+  table.disagreement .rater { color: var(--text-soft); font-size: 12px; }
+
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <div>
+    <h1 class="wordmark">Trade Suggestions <span class="num">№</span></h1>
+    <p class="tagline">Where owners disagree, and who should trade with whom. Read-only — computed from each owner's big board and draft ownership.</p>
+  </div>
+  <div class="header-right">
+    <span class="status-dot" id="statusDot"></span>
+    <span class="status-text" id="statusText">connecting…</span>
+    <span class="status-text" id="userName"></span>
+    <button class="link-btn" id="boardBtn" type="button">board</button>
+    <button class="link-btn" id="consensusBtn" type="button">consensus</button>
+    <button class="link-btn" id="logoutBtn" type="button">log out</button>
+  </div>
+</header>
+
+<div class="page">
+  <div class="excluded-note hidden" id="excludedNote"></div>
+
+  <section>
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">Two-sided trades</h2>
+      </div>
+      <div class="scope-toggle">
+        <button class="btn secondary small active" id="scopeMe" type="button">just me</button>
+        <button class="btn secondary small" id="scopeLeague" type="button">whole league</button>
+      </div>
+    </div>
+    <p class="section-sub">Each card is a trade both sides win: <b>A</b> gives a player <b>B</b> rates higher than A does, and <b>B</b> gives a player <b>A</b> rates higher than B does. Scores are normalized-rank gaps (0.0 = best, 1.0 = worst), so bigger is better.</p>
+    <div id="pairwiseContent"><div class="empty-state">Loading…</div></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2 class="section-title">Most-disagreed players</h2>
+    </div>
+    <p class="section-sub">Players whose normalized rank swings the most across owners who ranked them (at least two). Big spread = a candidate to overpay for in a trade.</p>
+    <div id="disagreementContent"><div class="empty-state">Loading…</div></div>
+  </section>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const el = {
+    statusDot: document.getElementById('statusDot'),
+    statusText: document.getElementById('statusText'),
+    userName: document.getElementById('userName'),
+    boardBtn: document.getElementById('boardBtn'),
+    consensusBtn: document.getElementById('consensusBtn'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    excludedNote: document.getElementById('excludedNote'),
+    scopeMe: document.getElementById('scopeMe'),
+    scopeLeague: document.getElementById('scopeLeague'),
+    pairwiseContent: document.getElementById('pairwiseContent'),
+    disagreementContent: document.getElementById('disagreementContent'),
+  };
+
+  let currentUser = null;
+  let scope = 'me';
+  let scopeOwner = '';
+
+  function setStatus(ok, text) {
+    el.statusDot.className = 'status-dot ' + (ok ? 'ok' : 'bad');
+    el.statusText.textContent = text;
+  }
+
+  function fmtScore(v) {
+    return Number.isFinite(v) ? v.toFixed(2) : '—';
+  }
+
+  function playerSpan(p) {
+    const span = document.createElement('span');
+    span.className = 'trade-player';
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = (p.position || '?') + (p.team ? ' · ' + p.team : '');
+    span.appendChild(document.createTextNode(p.player_name));
+    span.appendChild(meta);
+    App.makePlayerClickable(span, p.player_id);
+    return span;
+  }
+
+  function renderExcluded(excludedOwners) {
+    if (!excludedOwners || !excludedOwners.length) {
+      el.excludedNote.classList.add('hidden');
+      return;
+    }
+    el.excludedNote.classList.remove('hidden');
+    el.excludedNote.innerHTML = '';
+    const label = document.createElement('b');
+    label.textContent = 'Excluded from computation (fewer than 20 ranked players): ';
+    el.excludedNote.appendChild(label);
+    el.excludedNote.appendChild(document.createTextNode(excludedOwners.join(', ')));
+  }
+
+  function renderPairwise(data) {
+    el.pairwiseContent.innerHTML = '';
+    if (!data.suggestions || !data.suggestions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      const ownerLabel = scopeOwner && currentUser && scopeOwner !== currentUser.username ? scopeOwner : 'you';
+      empty.textContent = scope === 'me'
+        ? 'No mutually beneficial trades found between ' + ownerLabel + ' and the rest of the league right now.'
+        : 'No mutually beneficial trades found across the whole league right now.';
+      el.pairwiseContent.appendChild(empty);
+      return;
+    }
+
+    for (const s of data.suggestions) {
+      const card = document.createElement('div');
+      card.className = 'trade-card';
+
+      const main = document.createElement('div');
+      main.className = 'trade-main';
+
+      const aOwner = document.createElement('span');
+      aOwner.className = 'trade-owner';
+      aOwner.textContent = s.owner_a;
+      const aVerb = document.createElement('span');
+      aVerb.textContent = 'gives';
+      const arrow = document.createElement('span');
+      arrow.className = 'trade-arrow';
+      arrow.textContent = '↔';
+      const bOwner = document.createElement('span');
+      bOwner.className = 'trade-owner';
+      bOwner.textContent = s.owner_b;
+      const bGives = document.createElement('span');
+      bGives.textContent = 'gives';
+
+      main.appendChild(aOwner);
+      main.appendChild(aVerb);
+      main.appendChild(playerSpan(s.owner_a_gives));
+      main.appendChild(arrow);
+      main.appendChild(bOwner);
+      main.appendChild(bGives);
+      main.appendChild(playerSpan(s.owner_b_gives));
+      card.appendChild(main);
+
+      const scores = document.createElement('div');
+      scores.className = 'trade-scores';
+      const mkScore = (label, value) => {
+        const span = document.createElement('span');
+        span.className = 'score';
+        const b = document.createElement('b');
+        b.textContent = value;
+        span.appendChild(b);
+        span.appendChild(document.createTextNode(' ' + label));
+        return span;
+      };
+      scores.appendChild(mkScore('combined', fmtScore(s.combined_score)));
+      scores.appendChild(mkScore(s.owner_a + ' gain', fmtScore(s.a_gain_score)));
+      scores.appendChild(mkScore(s.owner_b + ' gain', fmtScore(s.b_gain_score)));
+      card.appendChild(scores);
+
+      const detail = document.createElement('div');
+      detail.className = 'trade-detail';
+      const aLine = document.createElement('div');
+      const aLineB = document.createElement('b');
+      aLineB.textContent = s.owner_a + ': ';
+      aLine.appendChild(aLineB);
+      aLine.appendChild(document.createTextNode(
+        'ranks ' + s.owner_a_gives.player_name + ' at ' + App.fmtNorm(s.a_norm_of_a_gives)
+        + ', ranks ' + s.owner_b_gives.player_name + ' at ' + App.fmtNorm(s.a_norm_of_b_gives)
+        + ' — prefers receiving it'));
+      const bLine = document.createElement('div');
+      const bLineB = document.createElement('b');
+      bLineB.textContent = s.owner_b + ': ';
+      bLine.appendChild(bLineB);
+      bLine.appendChild(document.createTextNode(
+        'ranks ' + s.owner_a_gives.player_name + ' at ' + App.fmtNorm(s.b_norm_of_a_gives)
+        + ', ranks ' + s.owner_b_gives.player_name + ' at ' + App.fmtNorm(s.b_norm_of_b_gives)
+        + ' — prefers receiving it'));
+      detail.appendChild(aLine);
+      detail.appendChild(bLine);
+      card.appendChild(detail);
+
+      el.pairwiseContent.appendChild(card);
+    }
+  }
+
+  function renderDisagreement(data) {
+    el.disagreementContent.innerHTML = '';
+    if (!data.players || !data.players.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No players ranked by two or more qualifying owners.';
+      el.disagreementContent.appendChild(empty);
+      return;
+    }
+
+    const table = document.createElement('table');
+    table.className = 'disagreement';
+
+    const head = document.createElement('tr');
+    for (const th of ['#', 'Player', 'Ranked by', 'Best', 'Worst', 'Spread', 'Best by', 'Worst by']) {
+      const cell = document.createElement('th');
+      cell.textContent = th;
+      if (['Ranked by', 'Best', 'Worst', 'Spread'].includes(th)) cell.className = 'num';
+      head.appendChild(cell);
+    }
+    table.appendChild(head);
+
+    data.players.forEach((p, i) => {
+      const tr = document.createElement('tr');
+
+      const rankCell = document.createElement('td');
+      rankCell.className = 'num';
+      rankCell.textContent = String(i + 1);
+
+      const playerCell = document.createElement('td');
+      const name = document.createElement('span');
+      name.textContent = p.player_name;
+      name.style.fontWeight = '600';
+      const meta = document.createElement('span');
+      meta.className = 'rater';
+      meta.textContent = ' ' + (p.position || '?') + (p.team ? ' · ' + p.team : '');
+      playerCell.appendChild(name);
+      playerCell.appendChild(meta);
+      App.makePlayerClickable(playerCell, p.player_id);
+
+      const countCell = document.createElement('td');
+      countCell.className = 'num';
+      countCell.textContent = String(p.num_owners_ranked);
+
+      const bestCell = document.createElement('td');
+      bestCell.className = 'num';
+      bestCell.textContent = App.fmtNorm(p.best_normalized_rank);
+
+      const worstCell = document.createElement('td');
+      worstCell.className = 'num';
+      worstCell.textContent = App.fmtNorm(p.worst_normalized_rank);
+
+      const spreadCell = document.createElement('td');
+      spreadCell.className = 'num spread';
+      spreadCell.textContent = App.fmtNorm(p.disagreement_spread);
+
+      const bestBy = document.createElement('td');
+      bestBy.className = 'rater';
+      bestBy.textContent = p.highest_rater;
+
+      const worstBy = document.createElement('td');
+      worstBy.className = 'rater';
+      worstBy.textContent = p.lowest_rater;
+
+      tr.appendChild(rankCell);
+      tr.appendChild(playerCell);
+      tr.appendChild(countCell);
+      tr.appendChild(bestCell);
+      tr.appendChild(worstCell);
+      tr.appendChild(spreadCell);
+      tr.appendChild(bestBy);
+      tr.appendChild(worstBy);
+      table.appendChild(tr);
+    });
+
+    el.disagreementContent.appendChild(table);
+  }
+
+  async function loadPairwise() {
+    el.pairwiseContent.innerHTML = '<div class="empty-state">Loading…</div>';
+    const path = scope === 'me'
+      ? '/trade-suggestions/pairwise?owner=' + encodeURIComponent(scopeOwner || currentUser.username)
+      : '/trade-suggestions/pairwise';
+    try {
+      const data = await App.api(path);
+      renderPairwise(data);
+      renderExcluded(data.excluded_owners);
+    } catch (err) {
+      const box = document.createElement('div');
+      box.className = 'error-state';
+      box.textContent = err.message;
+      el.pairwiseContent.appendChild(box);
+      setStatus(false, 'error');
+      App.toast(err.message, 'error');
+    }
+  }
+
+  async function loadDisagreements() {
+    el.disagreementContent.innerHTML = '<div class="empty-state">Loading…</div>';
+    try {
+      const data = await App.api('/trade-suggestions/disagreements?limit=25');
+      renderDisagreement(data);
+      renderExcluded(data.excluded_owners);
+    } catch (err) {
+      const box = document.createElement('div');
+      box.className = 'error-state';
+      box.textContent = err.message;
+      el.disagreementContent.appendChild(box);
+      setStatus(false, 'error');
+      App.toast(err.message, 'error');
+    }
+  }
+
+  function updateTradeUrl() {
+    App.updateQueryParam('scope', scope === 'league' ? 'all' : '');
+    App.updateQueryParam(
+      'owner',
+      scope === 'me' && scopeOwner && currentUser && scopeOwner !== currentUser.username ? scopeOwner : ''
+    );
+  }
+
+  function setScope(next) {
+    if (scope === next) return;
+    scope = next;
+    scopeOwner = next === 'me' ? currentUser.username : '';
+    el.scopeMe.classList.toggle('active', scope === 'me');
+    el.scopeLeague.classList.toggle('active', scope === 'league');
+    updateTradeUrl();
+    loadPairwise();
+  }
+
+  el.scopeMe.addEventListener('click', () => setScope('me'));
+  el.scopeLeague.addEventListener('click', () => setScope('league'));
+  el.boardBtn.addEventListener('click', () => { window.location.replace('index.html'); });
+  el.consensusBtn.addEventListener('click', () => { window.location.replace('consensus.html'); });
+  el.logoutBtn.addEventListener('click', async () => {
+    el.logoutBtn.disabled = true;
+    try { await App.api('/auth/logout', { method: 'POST' }); } catch (err) {}
+    window.location.replace('login.html');
+  });
+
+  async function init() {
+    currentUser = await App.initAuth({
+      userNameEl: el.userName,
+      statusDotEl: el.statusDot,
+      statusTextEl: el.statusText,
+    });
+    if (!currentUser) return;
+    const qsScope = App.getQueryParam('scope');
+    const qsOwner = App.getQueryParam('owner');
+    if (qsScope === 'all' || qsScope === 'league') {
+      scope = 'league';
+      scopeOwner = '';
+    } else {
+      scope = 'me';
+      scopeOwner = qsOwner || currentUser.username;
+    }
+    el.scopeMe.classList.toggle('active', scope === 'me');
+    el.scopeLeague.classList.toggle('active', scope === 'league');
+    updateTradeUrl();
+    loadPairwise();
+    loadDisagreements();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
